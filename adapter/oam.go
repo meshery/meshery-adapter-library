@@ -252,7 +252,7 @@ func getNameFromWorkloadDefinition(definition []byte) string {
 	return wd.Spec.DefinitionRef.Name
 }
 
-// This will be depracated once all adapters migrate to new method of component creation( using static config) and registeration
+// This will be deprecated once all adapters migrate to new method of component creation( using static config) and registration
 type DynamicComponentsConfig struct {
 	TimeoutInMinutes time.Duration
 	URL              string
