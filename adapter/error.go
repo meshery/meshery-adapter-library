@@ -84,6 +84,12 @@ func ErrClientSet(err error) error {
 func ErrStreamEvent(err error) error {
 	return errors.New(ErrStreamEventCode, errors.Alert, []string{"Error streaming event"}, []string{err.Error()}, []string{}, []string{})
 }
+
+// ErrApplyOperation is the error for applying an adapter operation.
+func ErrApplyOperation(err error) error {
+	return errors.New(ErrApplyOperationCode, errors.Alert, []string{"Error applying operation"}, []string{err.Error()}, []string{"The requested operation could not be applied"}, []string{"Check the operation name and the adapter logs"})
+}
+
 func ErrListOperations(err error) error {
 	return errors.New(ErrListOperationsCode, errors.Alert, []string{"Error listing operations"}, []string{err.Error()}, []string{}, []string{})
 }
