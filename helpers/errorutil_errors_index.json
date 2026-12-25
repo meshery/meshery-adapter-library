@@ -1,6 +1,23 @@
 {
   "errors": [
     {
+      "code": "meshery-adapter-library-1008",
+      "moniker": "ErrApplyOperationCode",
+      "component": {
+        "name": "meshery-adapter-library",
+        "type": "library"
+      },
+      "numericCode": "1008",
+      "severity": "alert",
+      "shortDescription": "Error applying operation",
+      "probableCause": [
+        "The requested operation could not be applied"
+      ],
+      "suggestedRemediation": [
+        "Check the operation name and the adapter logs"
+      ]
+    },
+    {
       "code": "meshery-adapter-library-1012",
       "moniker": "ErrAuthInfosInvalidMsgCode",
       "component": {
@@ -48,6 +65,17 @@
         "type": "library"
       },
       "numericCode": "1016"
+    },
+    {
+      "code": "meshery-adapter-library-1017",
+      "moniker": "ErrInstallSmiCode",
+      "component": {
+        "name": "meshery-adapter-library",
+        "type": "library"
+      },
+      "numericCode": "1017",
+      "severity": "alert",
+      "shortDescription": "Error installing smi tool"
     }
   ],
   "schemaVersion": 2
