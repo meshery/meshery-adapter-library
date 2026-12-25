@@ -37,7 +37,7 @@ const (
 	ErrJSONMarshalCode          = "1015"
 	ErrOAMRetryCode             = "1016"
 	ErrSmiInitCode              = "1007"
-	ErrInstallSmiCode           = "1008"
+	ErrInstallSmiCode           = "1017"
 	ErrConnectSmiCode           = "1009"
 	ErrDeleteSmiCode            = "1010"
 	ErrGenerateComponentsCode   = "1011"
