@@ -42,8 +42,11 @@ func NewViper(opts Options) (config.Handler, error) {
 	v.AutomaticEnv()
 
 	if opts.ServerConfig != nil && opts.MeshSpec != nil && opts.Operations != nil {
-		v.SetDefault(adapter.ServerKey, opts.ServerConfig)
-		v.SetDefault(adapter.MeshSpecKey, opts.MeshSpec)
+		// Viper only looks inside nested defaults stored as map[string]interface{}.
+		// A map[string]string default is treated as one value, so a nested default
+		// such as mesh.version is not found when the file has a partial mesh section.
+		v.SetDefault(adapter.ServerKey, toStringInterfaceMap(opts.ServerConfig))
+		v.SetDefault(adapter.MeshSpecKey, toStringInterfaceMap(opts.MeshSpec))
 		v.SetDefault(adapter.OperationsKey, opts.Operations)
 	}
 
@@ -70,6 +73,15 @@ func NewViper(opts Options) (config.Handler, error) {
 	}, nil
 }
 
+// toStringInterfaceMap copies a map[string]string into a map[string]interface{}.
+func toStringInterfaceMap(m map[string]string) map[string]interface{} {
+	out := make(map[string]interface{}, len(m))
+	for k, val := range m {
+		out[k] = val
+	}
+	return out
+}
+
 func (v *Viper) SetKey(key string, value string) {
 	v.instance.Set(key, value)
 	_ = v.instance.WriteConfig()
@@ -77,12 +89,21 @@ func (v *Viper) SetKey(key string, value string) {
 
 func (v *Viper) GetKey(key string) string {
 	_ = v.instance.ReadInConfig()
-	return v.instance.Get(key).(string)
+	// GetString converts non-string scalars, such as an unquoted numeric port,
+	// and returns "" for a missing key instead of panicking on a type assertion.
+	return v.instance.GetString(key)
 }
 
 func (v *Viper) GetObject(key string, result interface{}) error {
 	_ = v.instance.ReadInConfig()
-	err := v.instance.Sub(key).Unmarshal(&result)
+	// Sub returns the map stored for key as it is, so when the file has only
+	// part of a section the missing default fields are left out. AllSettings
+	// merges the defaults with the saved values, with saved values winning.
+	merged := viper.New()
+	for k, val := range v.instance.AllSettings() {
+		merged.Set(k, val)
+	}
+	err := merged.Sub(key).Unmarshal(&result)
 	if err != nil {
 		return config.ErrViper(err)
 	}
