@@ -47,22 +47,10 @@ func NewViper(opts Options) (config.Handler, error) {
 		v.SetDefault(adapter.OperationsKey, opts.Operations)
 	}
 
-	if err := v.WriteConfig(); err != nil {
-		if _, ok := err.(viper.ConfigFileNotFoundError); ok {
-			// Config file not found; ignore error
-			// Hack until viper issue #433 is fixed
-			er := v.WriteConfigAs(fmt.Sprintf("%s/%s.%s", opts.ProviderConfig[FilePath], opts.ProviderConfig[FileName], opts.ProviderConfig[FileType]))
-			if er != nil {
-				return nil, config.ErrViper(err)
-			}
-			_ = v.WriteConfig()
-		} else {
-			// Config file was found but another error was produced
-			return nil, config.ErrViper(err)
-		}
-	}
-
-	if err := viper.ReadInConfig(); err != nil {
+	// Read the existing config instead of writing first. WriteConfig on an
+	// existing file replaces its contents with the in-memory defaults, which
+	// drops every value the user saved.
+	if err := v.ReadInConfig(); err != nil {
 		if _, ok := err.(viper.ConfigFileNotFoundError); ok {
 			// Config file not found; ignore error
 			// Hack until viper issue #433 is fixed
