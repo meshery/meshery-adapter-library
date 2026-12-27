@@ -120,6 +120,83 @@ func TestPartialMeshSectionKeepsDefaults(t *testing.T) {
 	assertFileUnchanged(t, path, existing)
 }
 
+func defaultOperations() adapter.Operations {
+	return adapter.Operations{
+		"install": {
+			Type:                 1,
+			Description:          "Install",
+			Versions:             []adapter.Version{"1.0"},
+			AdditionalProperties: map[string]string{"a": "b"},
+		},
+	}
+}
+
+func TestGetObjectReturnsDefaultOperationsWhenOmitted(t *testing.T) {
+	dir := t.TempDir()
+	existing := "mesh:\n  name: linkerd\n"
+	path := writeConfig(t, dir, existing)
+	opts := providerOptions(dir)
+	opts.Operations = defaultOperations()
+
+	h, err := NewViper(opts)
+	if err != nil {
+		t.Fatalf("NewViper() error = %v", err)
+	}
+
+	var ops adapter.Operations
+	if err := h.GetObject(adapter.OperationsKey, &ops); err != nil {
+		t.Fatalf("GetObject(operations) error = %v", err)
+	}
+	install, ok := ops["install"]
+	if !ok || install == nil {
+		t.Fatalf("operations = %v, want the default operations with %q", ops, "install")
+	}
+	assertEqual(t, "operations[install].description", install.Description, "Install")
+	assertEqual(t, "operations[install].additional_properties[a]", install.AdditionalProperties["a"], "b")
+	if len(install.Versions) != 1 {
+		t.Errorf("operations[install].versions = %v, want [1.0]", install.Versions)
+	}
+
+	assertFileUnchanged(t, path, existing)
+}
+
+func TestGetObjectReadsEmptyObjectFromSetObject(t *testing.T) {
+	dir := t.TempDir()
+	writeConfig(t, dir, "mesh:\n  name: linkerd\n")
+
+	h, err := NewViper(providerOptions(dir))
+	if err != nil {
+		t.Fatalf("NewViper() error = %v", err)
+	}
+	if err := h.SetObject("custom", map[string]interface{}{}); err != nil {
+		t.Fatalf("SetObject(custom) error = %v", err)
+	}
+
+	var got map[string]interface{}
+	if err := h.GetObject("custom", &got); err != nil {
+		t.Fatalf("GetObject(custom) error = %v", err)
+	}
+	if got == nil || len(got) != 0 {
+		t.Errorf("GetObject(custom) = %#v, want an empty object", got)
+	}
+}
+
+func TestNewViperCreatedConfigContents(t *testing.T) {
+	dir := t.TempDir()
+	opts := providerOptions(dir)
+	opts.Operations = defaultOperations()
+
+	if _, err := NewViper(opts); err != nil {
+		t.Fatalf("NewViper() error = %v", err)
+	}
+	got, err := os.ReadFile(filepath.Join(dir, "adapter.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "mesh:\n    name: istio\n    version: 1.2.3\noperations:\n    install:\n        type: 1\n        description: Install\n        versions:\n            - \"1.0\"\n        templates: []\n        services: []\n        additionalproperties:\n            a: b\nserver:\n    port: \"10000\"\n"
+	assertEqual(t, "created config file", string(got), want)
+}
+
 func TestNewViperCreatesMissingConfig(t *testing.T) {
 	dir := t.TempDir()
 

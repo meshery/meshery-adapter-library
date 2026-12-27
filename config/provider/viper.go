@@ -16,10 +16,12 @@ package provider
 
 import (
 	"fmt"
+	"reflect"
 
 	"github.com/layer5io/meshery-adapter-library/adapter"
 	"github.com/layer5io/meshery-adapter-library/config"
 	"github.com/spf13/viper"
+	"gopkg.in/yaml.v3"
 )
 
 const (
@@ -82,6 +84,40 @@ func toStringInterfaceMap(m map[string]string) map[string]interface{} {
 	return out
 }
 
+// toPlainValue converts named map types, such as adapter.Operations, and the
+// structs inside them into plain map[string]interface{} values through the same
+// YAML encoding Viper uses for the config file. Viper's Sub only reads plain
+// maps, so a named map type would otherwise come back as an empty object.
+// Plain maps and other values are returned unchanged.
+func toPlainValue(val interface{}) interface{} {
+	if val == nil {
+		return nil
+	}
+	switch val.(type) {
+	case map[string]interface{}, map[interface{}]interface{}:
+		return val
+	}
+	rv := reflect.ValueOf(val)
+	for rv.Kind() == reflect.Pointer {
+		if rv.IsNil() {
+			return val
+		}
+		rv = rv.Elem()
+	}
+	if rv.Kind() != reflect.Map && rv.Kind() != reflect.Struct {
+		return val
+	}
+	b, err := yaml.Marshal(val)
+	if err != nil {
+		return val
+	}
+	var out interface{}
+	if err := yaml.Unmarshal(b, &out); err != nil {
+		return val
+	}
+	return out
+}
+
 func (v *Viper) SetKey(key string, value string) {
 	v.instance.Set(key, value)
 	_ = v.instance.WriteConfig()
@@ -101,9 +137,18 @@ func (v *Viper) GetObject(key string, result interface{}) error {
 	// merges the defaults with the saved values, with saved values winning.
 	merged := viper.New()
 	for k, val := range v.instance.AllSettings() {
-		merged.Set(k, val)
+		merged.Set(k, toPlainValue(val))
 	}
-	err := merged.Sub(key).Unmarshal(&result)
+	sub := merged.Sub(key)
+	if sub == nil {
+		// AllSettings leaves out empty maps, so an empty object stored with
+		// SetObject is missing from the snapshot. Read it from the instance.
+		sub = v.instance.Sub(key)
+	}
+	if sub == nil {
+		return config.ErrViper(fmt.Errorf("no object found for key %q", key))
+	}
+	err := sub.Unmarshal(&result)
 	if err != nil {
 		return config.ErrViper(err)
 	}
