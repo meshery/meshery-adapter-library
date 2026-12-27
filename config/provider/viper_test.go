@@ -181,6 +181,36 @@ func TestGetObjectReadsEmptyObjectFromSetObject(t *testing.T) {
 	}
 }
 
+func TestGetObjectIgnoresUnrelatedUnrepresentableValue(t *testing.T) {
+	dir := t.TempDir()
+	opts := providerOptions(dir)
+	opts.ProviderConfig[FileType] = "json"
+
+	h, err := NewViper(opts)
+	if err != nil {
+		t.Fatalf("NewViper() error = %v", err)
+	}
+	type withCallback struct {
+		Name     string `json:"name"`
+		Callback func() `json:"-"`
+	}
+	if err := h.SetObject("custom", withCallback{Name: "x", Callback: func() {}}); err != nil {
+		t.Fatalf("SetObject(custom) error = %v", err)
+	}
+
+	var spec adapter.Spec
+	if err := h.GetObject(adapter.MeshSpecKey, &spec); err != nil {
+		t.Fatalf("GetObject(mesh) error = %v", err)
+	}
+	assertEqual(t, "mesh name from GetObject", spec.Name, "istio")
+	assertEqual(t, "mesh version from GetObject", spec.Version, "1.2.3")
+
+	var custom map[string]interface{}
+	if err := h.GetObject("custom", &custom); err == nil {
+		t.Errorf("GetObject(custom) = %#v, want an error for a value YAML cannot represent", custom)
+	}
+}
+
 func TestNewViperCreatedConfigContents(t *testing.T) {
 	dir := t.TempDir()
 	opts := providerOptions(dir)

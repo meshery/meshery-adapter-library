@@ -17,6 +17,7 @@ package provider
 import (
 	"fmt"
 	"reflect"
+	"strings"
 
 	"github.com/layer5io/meshery-adapter-library/adapter"
 	"github.com/layer5io/meshery-adapter-library/config"
@@ -88,34 +89,40 @@ func toStringInterfaceMap(m map[string]string) map[string]interface{} {
 // structs inside them into plain map[string]interface{} values through the same
 // YAML encoding Viper uses for the config file. Viper's Sub only reads plain
 // maps, so a named map type would otherwise come back as an empty object.
-// Plain maps and other values are returned unchanged.
-func toPlainValue(val interface{}) interface{} {
+// Plain maps and other values are returned unchanged. A value YAML cannot
+// encode, such as a struct with a function field, returns an error.
+func toPlainValue(val interface{}) (out interface{}, err error) {
 	if val == nil {
-		return nil
+		return nil, nil
 	}
 	switch val.(type) {
 	case map[string]interface{}, map[interface{}]interface{}:
-		return val
+		return val, nil
 	}
 	rv := reflect.ValueOf(val)
 	for rv.Kind() == reflect.Pointer {
 		if rv.IsNil() {
-			return val
+			return val, nil
 		}
 		rv = rv.Elem()
 	}
 	if rv.Kind() != reflect.Map && rv.Kind() != reflect.Struct {
-		return val
+		return val, nil
 	}
+	// yaml.v3 panics on some types, such as function fields.
+	defer func() {
+		if r := recover(); r != nil {
+			out, err = nil, fmt.Errorf("cannot convert value of type %T: %v", val, r)
+		}
+	}()
 	b, err := yaml.Marshal(val)
 	if err != nil {
-		return val
+		return nil, err
 	}
-	var out interface{}
 	if err := yaml.Unmarshal(b, &out); err != nil {
-		return val
+		return nil, err
 	}
-	return out
+	return out, nil
 }
 
 func (v *Viper) SetKey(key string, value string) {
@@ -135,9 +142,16 @@ func (v *Viper) GetObject(key string, result interface{}) error {
 	// Sub returns the map stored for key as it is, so when the file has only
 	// part of a section the missing default fields are left out. AllSettings
 	// merges the defaults with the saved values, with saved values winning.
+	// Only the section being read is converted, so an unrelated value YAML
+	// cannot encode does not affect this read.
+	section := strings.ToLower(strings.SplitN(key, ".", 2)[0])
 	merged := viper.New()
-	for k, val := range v.instance.AllSettings() {
-		merged.Set(k, toPlainValue(val))
+	if val, ok := v.instance.AllSettings()[section]; ok {
+		plain, err := toPlainValue(val)
+		if err != nil {
+			return config.ErrViper(err)
+		}
+		merged.Set(section, plain)
 	}
 	sub := merged.Sub(key)
 	if sub == nil {
