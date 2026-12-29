@@ -33,7 +33,7 @@ would be in the top layer, L1, `adapter` in L2, and `config/provider`  in L3. Pa
 ## Join the  community!
 
 <a name="contributing"></a><a name="community"></a>
-Our projects are community-built and welcome collaboration. 👍 Be sure to see the <a href="https://docs..io/project/contributing#not-sure-where-to-start">Contributor Welcome Guide</a> for a tour of resources available to you and jump into our <a href="http://slack.meshery.io">Slack</a>!
+Our projects are community-built and welcome collaboration. 👍 Be sure to see the <a href="https://docs.meshery.io/project/contributing#not-sure-where-to-start">Contributor Welcome Guide</a> for a tour of resources available to you and jump into our <a href="http://slack.meshery.io">Slack</a>!
 <p style="clear:both;">
 
 <h3>Find your MeshMate</h3>
