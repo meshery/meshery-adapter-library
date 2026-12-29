@@ -28,11 +28,20 @@ import (
 	"google.golang.org/grpc/metadata"
 )
 
+// hasAckHeader reports whether header has the confirmation. The name and value
+// are spelled out because Meshery Server, in another repository, relies on them.
+func hasAckHeader(header metadata.MD) bool {
+	got := header.Get("meshery-subscription-ack")
+	return len(got) == 1 && got[0] == "true"
+}
+
+const testAdapterName = "test"
+
 type namedHandler struct {
 	adapter.Handler
 }
 
-func (namedHandler) GetName() string { return "test" }
+func (namedHandler) GetName() string { return testAdapterName }
 
 // newTestClient serves s and returns a client connected to it.
 func newTestClient(t *testing.T, s *Service) meshes.MeshServiceClient {
@@ -70,7 +79,7 @@ func TestStreamEventsConfirmsSubscription(t *testing.T) {
 	if err != nil {
 		t.Fatalf("header: %v", err)
 	}
-	if len(header.Get(subscriptionAckHeader)) == 0 {
+	if !hasAckHeader(header) {
 		t.Fatalf("subscription not confirmed, header = %v", header)
 	}
 
@@ -96,10 +105,23 @@ func TestMeshNameAnnouncesConfirmation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("MeshName: %v", err)
 	}
-	if reply.Name != "test" {
-		t.Errorf("name = %q, want %q", reply.Name, "test")
+	if reply.Name != testAdapterName {
+		t.Errorf("name = %q, want %q", reply.Name, testAdapterName)
 	}
-	if len(header.Get(subscriptionAckHeader)) == 0 {
+	if !hasAckHeader(header) {
 		t.Errorf("confirmation not announced, header = %v", header)
+	}
+}
+
+// TestMeshNameOutsideGRPC verifies that a direct call, which can't set a
+// header, still returns the name.
+func TestMeshNameOutsideGRPC(t *testing.T) {
+	s := &Service{Handler: namedHandler{}}
+	reply, err := s.MeshName(context.Background(), &meshes.MeshNameRequest{})
+	if err != nil {
+		t.Fatalf("MeshName: %v", err)
+	}
+	if reply.Name != testAdapterName {
+		t.Errorf("name = %q, want %q", reply.Name, testAdapterName)
 	}
 }

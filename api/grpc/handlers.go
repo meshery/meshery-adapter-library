@@ -35,9 +35,9 @@ const subscriptionAckHeader = "meshery-subscription-ack"
 
 // MeshName is the handler function for the method MeshName.
 func (s *Service) MeshName(ctx context.Context, req *meshes.MeshNameRequest) (*meshes.MeshNameResponse, error) {
-	if err := grpc.SetHeader(ctx, metadata.Pairs(subscriptionAckHeader, "true")); err != nil {
-		return nil, err
-	}
+	// SetHeader fails outside a gRPC call. The name is still valid then, and a
+	// client that misses the header treats this adapter like an older one.
+	_ = grpc.SetHeader(ctx, metadata.Pairs(subscriptionAckHeader, "true"))
 	return &meshes.MeshNameResponse{
 		Name: s.Handler.GetName(),
 	}, nil
