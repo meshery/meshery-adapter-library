@@ -21,10 +21,23 @@ import (
 	"github.com/layer5io/meshery-adapter-library/meshes"
 
 	"context"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/metadata"
 )
+
+// subscriptionAckHeader is the response header that confirms a subscription to
+// events. On a MeshName reply it means that this adapter confirms
+// subscriptions, and on an event stream that the stream is subscribed. Meshery
+// Server waits for it before it sends an operation, so both must use the same
+// name.
+const subscriptionAckHeader = "meshery-subscription-ack"
 
 // MeshName is the handler function for the method MeshName.
 func (s *Service) MeshName(ctx context.Context, req *meshes.MeshNameRequest) (*meshes.MeshNameResponse, error) {
+	if err := grpc.SetHeader(ctx, metadata.Pairs(subscriptionAckHeader, "true")); err != nil {
+		return nil, err
+	}
 	return &meshes.MeshNameResponse{
 		Name: s.Handler.GetName(),
 	}, nil
@@ -90,7 +103,12 @@ func (s *Service) SupportedOperations(ctx context.Context, req *meshes.Supported
 // StreamEvents is the handler function for the method StreamEvents.
 func (s *Service) StreamEvents(ctx *meshes.EventsRequest, srv meshes.MeshService_StreamEventsServer) error {
 	clientchan := make(chan interface{}, 10)
-	go s.EventStreamer.Subscribe(clientchan)
+	// Subscribe before confirming, so an event published after the client gets
+	// the header always reaches it.
+	s.EventStreamer.Subscribe(clientchan)
+	if err := srv.SendHeader(metadata.Pairs(subscriptionAckHeader, "true")); err != nil {
+		return err
+	}
 	for {
 		data := <-clientchan
 		event := &meshes.EventsResponse{
