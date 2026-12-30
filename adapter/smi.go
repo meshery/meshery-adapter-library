@@ -37,7 +37,6 @@ type SMITest struct {
 	meshVersion string
 	meshType    smp.ServiceMesh_Type
 	ctx         context.Context
-	smiAddress  string
 	annotations map[string]string
 	labels      map[string]string
 }
@@ -118,37 +117,45 @@ func (h *Adapter) RunSMITest(opts SMITestOptions) (Response, error) {
 		Status:            "deploying",
 	}
 	var errs []error
+	// One goroutine runs per kubeconfig, and they share errs and response.
+	// mu guards every access to that shared state.
+	var mu sync.Mutex
 	var wg sync.WaitGroup
+	recordErr := func(status string, err error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if status != "" {
+			response.Status = status
+		}
+		errs = append(errs, err)
+	}
 	for _, k8sconfig := range opts.Kubeconfigs {
 		wg.Add(1)
 		go func(k8sconfig string) {
 			defer wg.Done()
 			kClient, err := mesherykube.New([]byte(k8sconfig))
 			if err != nil {
-				errs = append(errs, err)
+				recordErr("", err)
 				return
 			}
 			if err := test.installConformanceTool(opts.Manifest, opts.Namespace, kClient); err != nil {
-				response.Status = "installing"
-				errs = append(errs, err)
+				recordErr("installing", err)
 				return
 			}
 
-			if err := test.connectConformanceTool(name, opts.Namespace, kClient); err != nil {
-				response.Status = "connecting"
-				errs = append(errs, err)
+			smiAddress, err := test.connectConformanceTool(name, opts.Namespace, kClient)
+			if err != nil {
+				recordErr("connecting", err)
 				return
 			}
 
-			if err := test.runConformanceTest(&response); err != nil {
-				response.Status = "running"
-				errs = append(errs, err)
+			if err := test.runConformanceTest(&response, &mu, smiAddress); err != nil {
+				recordErr("running", err)
 				return
 			}
 
 			if err := test.deleteConformanceTool(opts.Manifest, opts.Namespace, kClient); err != nil {
-				response.Status = "deleting"
-				errs = append(errs, err)
+				recordErr("deleting", err)
 				return
 			}
 		}(k8sconfig)
@@ -215,7 +222,7 @@ func (test *SMITest) deleteConformanceTool(smiManifest, ns string, kclient *mesh
 }
 
 // connectConformanceTool initiates the connection
-func (test *SMITest) connectConformanceTool(name, ns string, kclient *mesherykube.Client) error {
+func (test *SMITest) connectConformanceTool(name, ns string, kclient *mesherykube.Client) (string, error) {
 	endpoint, err := mesherykube.GetServiceEndpoint(test.ctx, kclient.KubeClient, &mesherykube.ServiceOptions{
 		Name:         name,
 		Namespace:    ns,
@@ -223,16 +230,17 @@ func (test *SMITest) connectConformanceTool(name, ns string, kclient *mesherykub
 		APIServerURL: kclient.RestConfig.Host,
 	})
 	if err != nil {
-		return err
+		return "", err
 	}
 
-	test.smiAddress = fmt.Sprintf("%s:%d", endpoint.External.Address, endpoint.External.Port)
-	return nil
+	// Return the address instead of storing it on test, which is shared by
+	// the goroutines running for each kubeconfig.
+	return fmt.Sprintf("%s:%d", endpoint.External.Address, endpoint.External.Port), nil
 }
 
 // runConformanceTest runs the conformance test
-func (test *SMITest) runConformanceTest(response *Response) error { //nolint:cyclop
-	cClient, err := conformance.CreateClient(context.TODO(), test.smiAddress)
+func (test *SMITest) runConformanceTest(response *Response, mu *sync.Mutex, smiAddress string) error { //nolint:cyclop
+	cClient, err := conformance.CreateClient(context.TODO(), smiAddress)
 	if err != nil {
 		return err
 	}
@@ -257,12 +265,11 @@ func (test *SMITest) runConformanceTest(response *Response) error { //nolint:cyc
 		timeout--
 	}
 
-	if response.CasesPassed == "" || response.PassingPercentage == "" {
+	// Check this cluster's own result, not the shared response, which other
+	// kubeconfigs may already have written.
+	if result == nil || result.Casespassed == "" || result.Passpercent == "" {
 		return ErrNoResponse
 	}
-
-	response.CasesPassed = result.Casespassed
-	response.PassingPercentage = result.Passpercent
 
 	details := make([]*Detail, 0)
 
@@ -290,7 +297,12 @@ func (test *SMITest) runConformanceTest(response *Response) error { //nolint:cyc
 		})
 	}
 
+	// Write all three fields under one lock so they come from the same cluster.
+	mu.Lock()
+	response.CasesPassed = result.Casespassed
+	response.PassingPercentage = result.Passpercent
 	response.MoreDetails = details
+	mu.Unlock()
 
 	err = cClient.Close()
 	if err != nil {
