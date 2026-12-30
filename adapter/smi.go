@@ -265,17 +265,11 @@ func (test *SMITest) runConformanceTest(response *Response, mu *sync.Mutex, smiA
 		timeout--
 	}
 
-	mu.Lock()
-	noResponse := response.CasesPassed == "" || response.PassingPercentage == ""
-	mu.Unlock()
-	if noResponse {
+	// Check this cluster's own result, not the shared response, which other
+	// kubeconfigs may already have written.
+	if result == nil || result.Casespassed == "" || result.Passpercent == "" {
 		return ErrNoResponse
 	}
-
-	mu.Lock()
-	response.CasesPassed = result.Casespassed
-	response.PassingPercentage = result.Passpercent
-	mu.Unlock()
 
 	details := make([]*Detail, 0)
 
@@ -303,7 +297,10 @@ func (test *SMITest) runConformanceTest(response *Response, mu *sync.Mutex, smiA
 		})
 	}
 
+	// Write all three fields under one lock so they come from the same cluster.
 	mu.Lock()
+	response.CasesPassed = result.Casespassed
+	response.PassingPercentage = result.Passpercent
 	response.MoreDetails = details
 	mu.Unlock()
 
